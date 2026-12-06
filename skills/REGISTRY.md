@@ -16,6 +16,7 @@ Low-level, atomic, reusable capabilities with strict input/output contracts. Ski
 | [`responsibility-extraction`](responsibility-extraction/SKILL.md) | Weak-subagent observational extraction of diffused responsibilities and system-correctness checks from one co-change cluster using source code and commit diffs | `cluster_id`, `cluster_files`, `co_change_commits`, `repo_root` | `responsibility_dossier` |
 | [`validation-delegation-audit`](validation-delegation-audit/SKILL.md) | Audit system-correctness checks in `static` -> `startup` -> `runtime` priority order, forbid caller-delegated server-lifetime construction fallbacks, and replace genuine user-error fallbacks with explicit throws | `responsibility_dossier`, `adr_context_brief`, `repo_root` | `delegation_audit_findings` |
 | [`consolidation-assessment`](consolidation-assessment/SKILL.md) | Assess diffused responsibilities for consolidation, grouping, shift-left deletion, or deferral and emit a prioritized refactoring plan | `responsibility_dossier`, `delegation_audit_findings`, `adr_context_brief`, `config` | `eligibility_assessments`, `refactoring_plan` |
+| [`git-workflow-state`](git-workflow-state/SKILL.md) | Read, write, and evaluate portable completed-run inter-workflow state on a dedicated Git ref (`workflow_state.git_ref`) without mutating working trees or code branches | `repo_root`, `config`, `workflow`, `target_scope`, `head_ref`, `operation`, `outcome` | `state_record`, `should_run`, `gate_reason`, `changed_code_files`, `state_commit_receipt` |
 
 ## Skill Authoring Rules
 

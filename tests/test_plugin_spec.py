@@ -380,6 +380,7 @@ class PluginFoundationTests(unittest.TestCase):
             "default_workflow",
             "context",
             "github",
+            "workflow_state",
             "code_review",
             "auto_refactor",
         ):
@@ -398,6 +399,13 @@ class PluginFoundationTests(unittest.TestCase):
         self.assertIsInstance(github_cfg, dict)
         self.assertEqual(github_cfg["state_marker_prefix"], "code-skills:v1")
         self.assertTrue(len(github_cfg["approval_commands"]) > 0)
+
+        state_cfg = config["workflow_state"]
+        self.assertIsInstance(state_cfg, dict)
+        self.assertEqual(state_cfg["git_ref"], "refs/code-skills/state")
+        self.assertIsInstance(state_cfg["remote"], str)
+        self.assertTrue(len(state_cfg["remote"]) > 0)
+        self.assertIs(state_cfg["sync_with_remote"], True)
 
         review_cfg = config["code_review"]
         self.assertIsInstance(review_cfg, dict)
@@ -443,6 +451,9 @@ class PluginFoundationTests(unittest.TestCase):
         )
         self.assertIs(refactor_cfg.get("prefer_startup_throw_over_caller_fallback"), True)
         self.assertIs(refactor_cfg.get("require_human_approval_before_edits"), True)
+        self.assertIs(
+            refactor_cfg.get("periodic_skip_if_no_findings_until_code_change"), True
+        )
         self.assertEqual(
             refactor_cfg.get("subagent_tiers"),
             {
@@ -485,6 +496,7 @@ class PluginFoundationTests(unittest.TestCase):
             "responsibility-extraction",
             "validation-delegation-audit",
             "consolidation-assessment",
+            "git-workflow-state",
         }
         self.assertEqual({p.name for p in skill_dirs}, expected_skills)
 
@@ -801,8 +813,55 @@ class PluginFoundationTests(unittest.TestCase):
             "cluster_analyzer",
             "Coordinator Validation Gate",
             "Per-Item Verification Gate",
+            "git-workflow-state",
+            "periodic_skip_if_no_findings_until_code_change",
+            "no_findings",
+            "findings_pushed",
+            "scripts/run_periodic.py",
         ):
             self.assertIn(required_term, wf_text)
+
+        wrapper_path = REPO_ROOT / "workflows" / "auto-refactor" / "scripts" / "run_periodic.py"
+        self.assertTrue(wrapper_path.is_file(), f"Missing periodic wrapper: {wrapper_path}")
+
+        state_skill = (REPO_ROOT / "skills" / "git-workflow-state" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for required_term in (
+            "inter-workflow",
+            "intra-workflow",
+            "scripts/workflow_state.py",
+            "no_findings",
+            "findings_pushed",
+        ):
+            self.assertIn(required_term, state_skill.lower())
+
+        state_script_path = (
+            REPO_ROOT / "skills" / "git-workflow-state" / "scripts" / "workflow_state.py"
+        )
+        self.assertTrue(
+            state_script_path.is_file(),
+            f"Missing git-workflow-state helper: {state_script_path}",
+        )
+
+        adr2_path = (
+            REPO_ROOT / "docs" / "adr" / "0002-committed-inter-workflow-state-and-periodic-gating.md"
+        )
+        self.assertTrue(adr2_path.is_file(), f"Missing ADR-0002: {adr2_path}")
+        adr2_text = adr2_path.read_text(encoding="utf-8").lower()
+        for required_term in (
+            "inter-workflow",
+            "intra-workflow",
+            "refs/code-skills/state",
+            "periodic_skip_if_no_findings_until_code_change",
+            "no_findings",
+            "findings_pushed",
+        ):
+            self.assertIn(required_term, adr2_text)
+
+        entrypoint_text = (REPO_ROOT / "ENTRYPOINT.md").read_text(encoding="utf-8").lower()
+        self.assertIn("inter-workflow", entrypoint_text)
+        self.assertIn("never commit intra-workflow state", entrypoint_text)
 
         for tpl in ("cluster-dossier.md", "refactor-proposal.md", "refactor-report.md"):
             tpl_path = REPO_ROOT / "workflows" / "auto-refactor" / "templates" / tpl
