@@ -15,6 +15,8 @@ A zero-dependency, file-based autonomous plugin designed to be vendored or submo
 
 Vendor or add this repository as a git submodule (for example at `.code-skills/` or `code-skills/`), then edit [`config.yaml`](config.yaml) in place to match your repo's `adr_paths`, `doc_paths`, approval commands, and subagent preferences.
 
+See [ADR-0001: GitHub Repository Incorporation and Provider-Agnostic Agent-Coordinated Task Automation](docs/adr/0001-github-repo-adoption-and-agent-coordination.md) for the incorporation model, provider-agnostic coordination architecture, stateless GitHub PR state persistence, and CI/scheduler trigger topologies.
+
 ## Native Harness Task Setup
 
 Any coding harness only needs a minimal native task pointing at [`ENTRYPOINT.md`](ENTRYPOINT.md):
