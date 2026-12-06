@@ -1,0 +1,42 @@
+# code-skills plugin configuration
+# Vendored or submoduled into target repositories; edit values in place.
+
+plugin_version: 1
+default_workflow: code-review
+
+context:
+  adr_paths:
+    - docs/adr
+    - docs/adrs
+    - adr
+    - architecture/decisions
+  doc_paths:
+    - ARCHITECTURE.md
+    - DESIGN.md
+    - README.md
+    - docs/
+
+github:
+  state_marker_prefix: code-skills:v1
+  approval_commands:
+    - /approve-intent
+    - LGTM intent
+    - intent approved
+  approval_reactions:
+    - "+1"
+    - thumbs_up
+  require_human_non_author_approval: false
+  max_prs_per_run: 5
+
+code_review:
+  gate_on_intent_by_default: true
+  exempt_no_structured_data_behavior_change: true
+  exempt_quality_latency_cost_optimization: true
+  require_human_gate_on_external_dependency_changes: true
+  require_claim_audit_on_exempt_prs: true
+  experimentation_is_valid_justification: true
+  max_concurrent_fact_collectors: 8
+  subagent_tiers:
+    coordinator: strong
+    fact_collector: weak
+    competitive_reviewer: strong
