@@ -24,6 +24,6 @@ Every harness task MUST follow this exact sequence:
 ## Hard Invariants
 
 - **Fail Loudly**: Never add silent fallbacks or swallow errors. If required inputs, `gh` CLI authentication, `config.yaml` fields, state markers, or subagent reports violate schema or preconditions, stop immediately and report the exact violation.
-- **Respect Human Gates**: Never bypass a human approval gate unless the workflow's explicit exemption criteria are met (including no external dependency behavior changes) AND audited/verified against actual code facts. When a workflow transitions to `awaiting_intent_approval`, publish the structured summary and stop cleanly.
+- **Respect Human Gates**: Never bypass a human approval gate unless the workflow's explicit exemption criteria are met (including no external dependency behavior changes) AND audited/verified against actual code facts. When a workflow transitions to `awaiting_intent_approval` or `awaiting_refactor_approval`, publish the structured summary/proposal and stop cleanly.
 - **Respect Approved/Verified Intent**: In `code-review`, every emitted review comment MUST strictly follow the locked intended behavior (human-approved, or audited & verified for exempt PRs). Never emit comments arguing against or contradicting the approved/verified intent.
 - **Evidence Over Assumption**: Actual behavior analysis must report observed facts with `file:line` citations, not copy claims from PR descriptions.

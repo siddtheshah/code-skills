@@ -8,6 +8,7 @@ A zero-dependency, file-based autonomous plugin designed to be vendored or submo
 - **Configuration**: [`config.yaml`](config.yaml) — edited in place per target repository
 - **Workflows Layer** ([`workflows/REGISTRY.md`](workflows/REGISTRY.md)): Orchestration, subagent fan-out/tiering, state machines, human gates, and templates
   - [`code-review`](workflows/code-review/WORKFLOW.md): Intent extraction + human gate -> parallel weak-subagent fact collection -> strong-agent ADR/competitive review
+  - [`auto-refactor`](workflows/auto-refactor/WORKFLOW.md): Co-change mining -> weak-subagent responsibility extraction -> `static` -> `startup` -> `runtime` delegation audit & consolidation assessment + human gate -> verified refactoring
 - **Skills Layer** ([`skills/REGISTRY.md`](skills/REGISTRY.md)): Atomic, single-purpose procedures with explicit input/output contracts
 
 ## Adopting in a Target Repository
@@ -21,10 +22,13 @@ Any coding harness only needs a minimal native task pointing at [`ENTRYPOINT.md`
 - **Antigravity**:
   - Autonomous PR run: `Follow ENTRYPOINT.md and run the code-review workflow on open PRs in this repo.`
   - Local diff fallback: `Follow ENTRYPOINT.md and run the code-review workflow on my current branch diff against main.`
+  - Auto-refactor run: `Follow ENTRYPOINT.md and run the auto-refactor workflow on this repo.`
 - **Codex**:
   - `Read AGENTS.md and ENTRYPOINT.md, then execute workflow code-review for PR #<number> (or current branch diff).`
+  - `Read AGENTS.md and ENTRYPOINT.md, then execute workflow auto-refactor on the target scope.`
 - **Claude Code**:
   - `Read CLAUDE.md and ENTRYPOINT.md, then execute workflow code-review for PR #<number> (or current branch diff).`
+  - `Read CLAUDE.md and ENTRYPOINT.md, then execute workflow auto-refactor on the target scope.`
 
 ## Extending with New Skills & Workflows
 

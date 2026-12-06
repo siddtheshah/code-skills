@@ -39,6 +39,43 @@ VALID_CLAIM_VERDICTS = frozenset(
     }
 )
 
+AUTO_REFACTOR_STATES = frozenset(
+    {
+        "uninitialized",
+        "awaiting_refactor_approval",
+        "in_progress_refactor",
+        "refactor_complete",
+    }
+)
+
+VALIDATION_STAGE_PRIORITY = ("static", "startup", "runtime")
+
+VALID_FAILURE_SOURCES = frozenset(
+    {
+        "genuine_user_error",
+        "internal_invariant_violation",
+        "legitimate_operational_condition",
+    }
+)
+
+VALID_CONSOLIDATION_VERDICTS = frozenset(
+    {
+        "Consolidate",
+        "Group",
+        "Shift-Left & Delete",
+        "Defer",
+    }
+)
+
+AUTO_REFACTOR_STATE_MARKER_RE = re.compile(
+    r"<!--\s*code-skills:v1\s+"
+    r"workflow=auto-refactor\s+"
+    r"state=(?P<state>[a-z_]+)\s+"
+    r"head_sha=(?P<head_sha>[0-9a-f]{40})\s+"
+    r"plan_hash=(?P<plan_hash>[0-9a-f]{12})\s+"
+    r"updated_at=(?P<updated_at>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)\s*-->"
+)
+
 STATE_MARKER_RE = re.compile(
     r"<!--\s*code-skills:v1\s+"
     r"workflow=(?P<workflow>[a-z0-9-]+)\s+"
@@ -134,6 +171,85 @@ def determine_human_gate_required(
     ):
         return False
     return True
+
+
+def parse_auto_refactor_state_marker(text: str) -> dict[str, str]:
+    """Strictly parse a single code-skills:v1 auto-refactor state marker."""
+    if "code-skills:v1" not in text:
+        raise ValueError("Missing code-skills:v1 state marker")
+    match = AUTO_REFACTOR_STATE_MARKER_RE.search(text)
+    if match is None:
+        raise ValueError(f"Malformed auto-refactor state marker: {text!r}")
+    data = match.groupdict()
+    if data["state"] not in AUTO_REFACTOR_STATES:
+        raise ValueError(f"Invalid auto-refactor state: {data['state']!r}")
+    return data
+
+
+def validate_delegation_shift(
+    current_stage: str,
+    target_stage: str,
+    failure_source: str,
+) -> bool:
+    """Validate static -> startup -> runtime priority and fail-fast error eligibility."""
+    if current_stage not in VALIDATION_STAGE_PRIORITY:
+        raise ValueError(f"Invalid current_stage: {current_stage!r}")
+    if target_stage not in VALIDATION_STAGE_PRIORITY:
+        raise ValueError(f"Invalid target_stage: {target_stage!r}")
+    if failure_source not in VALID_FAILURE_SOURCES:
+        raise ValueError(f"Invalid failure_source: {failure_source!r}")
+
+    if VALIDATION_STAGE_PRIORITY.index(target_stage) > VALIDATION_STAGE_PRIORITY.index(
+        current_stage
+    ):
+        raise ValueError(
+            f"Validation cannot shift right to lower priority: {current_stage!r} -> {target_stage!r}"
+        )
+    if failure_source == "legitimate_operational_condition" and target_stage != "runtime":
+        raise ValueError(
+            "legitimate_operational_condition must remain at 'runtime'"
+        )
+    return failure_source in (
+        "genuine_user_error",
+        "internal_invariant_violation",
+    )
+
+
+def validate_consolidation_verdict(verdict: str) -> str:
+    """Strictly validate a consolidation-assessment verdict label."""
+    if verdict not in VALID_CONSOLIDATION_VERDICTS:
+        raise ValueError(
+            f"Invalid consolidation verdict {verdict!r}; expected one of {sorted(VALID_CONSOLIDATION_VERDICTS)}"
+        )
+    return verdict
+
+
+def evaluate_co_change_pair(
+    co_change_count: int,
+    commits_a: int,
+    commits_b: int,
+    min_co_change_commits: int,
+    min_confidence_pct: int,
+) -> bool:
+    """Validate co-change counts strictly and return whether the pair qualifies."""
+    if min_co_change_commits <= 0:
+        raise ValueError("min_co_change_commits must be positive")
+    if not (0 < min_confidence_pct <= 100):
+        raise ValueError("min_confidence_pct must be in (0, 100]")
+    if co_change_count < 0 or commits_a <= 0 or commits_b <= 0:
+        raise ValueError("Commit counts must be positive (co_change_count >= 0)")
+    if co_change_count > min(commits_a, commits_b):
+        raise ValueError(
+            f"co_change_count ({co_change_count}) cannot exceed min(commits_a, commits_b) ({min(commits_a, commits_b)})"
+        )
+    max_confidence_pct = max(
+        round((co_change_count / commits_a) * 100),
+        round((co_change_count / commits_b) * 100),
+    )
+    return (
+        co_change_count >= min_co_change_commits
+        and max_confidence_pct >= min_confidence_pct
+    )
 
 
 def parse_simple_yaml_mapping(lines: list[str]) -> dict[str, object]:
@@ -259,7 +375,14 @@ class PluginFoundationTests(unittest.TestCase):
         config_lines = (REPO_ROOT / "config.yaml").read_text(encoding="utf-8").splitlines()
         config = parse_simple_yaml_mapping(config_lines)
 
-        for key in ("plugin_version", "default_workflow", "context", "github", "code_review"):
+        for key in (
+            "plugin_version",
+            "default_workflow",
+            "context",
+            "github",
+            "code_review",
+            "auto_refactor",
+        ):
             self.assertIn(key, config, f"Missing top-level config key: {key}")
 
         default_wf = config["default_workflow"]
@@ -296,6 +419,40 @@ class PluginFoundationTests(unittest.TestCase):
             },
         )
 
+        refactor_cfg = config["auto_refactor"]
+        self.assertIsInstance(refactor_cfg, dict)
+        for pos_int_key in (
+            "history_commit_limit",
+            "min_co_change_commits",
+            "max_files_per_commit",
+            "max_concurrent_cluster_analyzers",
+        ):
+            val = refactor_cfg.get(pos_int_key)
+            self.assertIsInstance(val, int)
+            self.assertGreater(val, 0)
+        confidence_pct = refactor_cfg.get("min_co_change_confidence_pct")
+        self.assertIsInstance(confidence_pct, int)
+        self.assertGreater(confidence_pct, 0)
+        self.assertLessEqual(confidence_pct, 100)
+        exclude_patterns = refactor_cfg.get("exclude_path_patterns")
+        self.assertIsInstance(exclude_patterns, list)
+        self.assertGreater(len(exclude_patterns), 0)
+        self.assertEqual(
+            refactor_cfg.get("validation_priority_order"),
+            ["static", "startup", "runtime"],
+        )
+        self.assertIs(refactor_cfg.get("prefer_startup_throw_over_caller_fallback"), True)
+        self.assertIs(refactor_cfg.get("require_human_approval_before_edits"), True)
+        self.assertEqual(
+            refactor_cfg.get("subagent_tiers"),
+            {
+                "coordinator": "strong",
+                "cluster_analyzer": "weak",
+                "refactor_architect": "strong",
+                "refactor_executor": "strong",
+            },
+        )
+
     def test_all_relative_markdown_links_resolve(self) -> None:
         link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
         md_files = sorted(REPO_ROOT.rglob("*.md"))
@@ -324,6 +481,10 @@ class PluginFoundationTests(unittest.TestCase):
             "claim-audit",
             "context-discovery",
             "competitive-review",
+            "co-change-mining",
+            "responsibility-extraction",
+            "validation-delegation-audit",
+            "consolidation-assessment",
         }
         self.assertEqual({p.name for p in skill_dirs}, expected_skills)
 
@@ -345,7 +506,7 @@ class PluginFoundationTests(unittest.TestCase):
         workflows_dir = REPO_ROOT / "workflows"
         registry_text = (workflows_dir / "REGISTRY.md").read_text(encoding="utf-8")
         workflow_dirs = sorted(p for p in workflows_dir.iterdir() if p.is_dir())
-        self.assertEqual({p.name for p in workflow_dirs}, {"code-review"})
+        self.assertEqual({p.name for p in workflow_dirs}, {"code-review", "auto-refactor"})
 
         for wf_dir in workflow_dirs:
             wf_file = wf_dir / "WORKFLOW.md"
@@ -567,6 +728,181 @@ class PluginFoundationTests(unittest.TestCase):
             parse_simple_yaml_mapping(["\tbad: indent"])
         with self.assertRaises(ValueError):
             parse_simple_yaml_mapping(["key: 1", "key: 2"])
+
+    def test_auto_refactor_domain_requirements(self) -> None:
+        mining_skill = (REPO_ROOT / "skills" / "co-change-mining" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for required_term in (
+            "co_change_clusters",
+            "excluded_noise_commits",
+            "min_co_change_commits",
+            "min_co_change_confidence_pct",
+            "max_files_per_commit",
+            "scripts/mine_co_changes.py",
+        ):
+            self.assertIn(required_term, mining_skill)
+
+        helper_path = REPO_ROOT / "skills" / "co-change-mining" / "scripts" / "mine_co_changes.py"
+        self.assertTrue(helper_path.is_file(), f"Missing helper script: {helper_path}")
+
+        extraction_skill = (
+            REPO_ROOT / "skills" / "responsibility-extraction" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        for required_term in (
+            "Shared Data/Schema Contract",
+            "Synchronized Control Flow",
+            "System-Correctness Check / Fallback",
+            "Duplicated Domain / Config Logic",
+            "Incidental Co-Modification",
+            "enforcement_stage",
+            "caller_fallback_present",
+            "server-lifetime",
+        ):
+            self.assertIn(required_term, extraction_skill)
+
+        delegation_skill = (
+            REPO_ROOT / "skills" / "validation-delegation-audit" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        for required_term in (
+            "`static` > `startup` > `runtime`",
+            "Fallbacks on server-lifetime object construction MUST NOT be delegated to object callers",
+            "genuine_user_error",
+            "internal_invariant_violation",
+            "legitimate_operational_condition",
+            "contract_delta",
+        ):
+            self.assertIn(required_term, delegation_skill)
+
+        consolidation_skill = (
+            REPO_ROOT / "skills" / "consolidation-assessment" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        for required_term in (
+            "Consolidate",
+            "Group",
+            "Shift-Left & Delete",
+            "Defer",
+            "Causal Cohesion",
+            "Responsibility Reduction",
+            "plan_hash",
+        ):
+            self.assertIn(required_term, consolidation_skill)
+
+        wf_text = (REPO_ROOT / "workflows" / "auto-refactor" / "WORKFLOW.md").read_text(
+            encoding="utf-8"
+        )
+        for required_term in (
+            "awaiting_refactor_approval",
+            "in_progress_refactor",
+            "refactor_complete",
+            "`static` -> `startup` -> `runtime`",
+            "server-lifetime object construction",
+            "genuine_user_error",
+            "cluster_analyzer",
+            "Coordinator Validation Gate",
+            "Per-Item Verification Gate",
+        ):
+            self.assertIn(required_term, wf_text)
+
+        for tpl in ("cluster-dossier.md", "refactor-proposal.md", "refactor-report.md"):
+            tpl_path = REPO_ROOT / "workflows" / "auto-refactor" / "templates" / tpl
+            self.assertTrue(tpl_path.is_file(), f"Missing template: {tpl_path}")
+            self.assertIn(f"templates/{tpl}", wf_text)
+
+        dossier_tpl = (
+            REPO_ROOT / "workflows" / "auto-refactor" / "templates" / "cluster-dossier.md"
+        ).read_text(encoding="utf-8")
+        for placeholder in ("{{CLUSTER_ID}}", "{{ENFORCEMENT_STAGE}}", "{{CALLER_FALLBACK_NOTES}}"):
+            self.assertIn(placeholder, dossier_tpl)
+
+        proposal_tpl = (
+            REPO_ROOT / "workflows" / "auto-refactor" / "templates" / "refactor-proposal.md"
+        ).read_text(encoding="utf-8")
+        for placeholder in (
+            "{{PLAN_HASH}}",
+            "{{SERVER_LIFETIME_CALLER_FALLBACK}}",
+            "{{VERDICT}}",
+            "{{CONTRACT_DELTA}}",
+        ):
+            self.assertIn(placeholder, proposal_tpl)
+
+        report_tpl = (
+            REPO_ROOT / "workflows" / "auto-refactor" / "templates" / "refactor-report.md"
+        ).read_text(encoding="utf-8")
+        for placeholder in ("{{PLAN_HASH}}", "{{STATIC_CHECK_RESULT}}", "{{UNIT_TEST_RESULT}}"):
+            self.assertIn(placeholder, report_tpl)
+
+    def test_auto_refactor_state_marker_grammar_positive_and_negative(self) -> None:
+        sample_sha = "b" * 40
+        sample_hash = "fedcba987654"
+        sample_ts = "2026-12-06T22:15:00Z"
+
+        for template_name, expected_state in (
+            ("refactor-proposal.md", "awaiting_refactor_approval"),
+            ("refactor-report.md", "refactor_complete"),
+        ):
+            template_text = (
+                REPO_ROOT / "workflows" / "auto-refactor" / "templates" / template_name
+            ).read_text(encoding="utf-8")
+            rendered = (
+                template_text.replace("{{HEAD_SHA}}", sample_sha)
+                .replace("{{PLAN_HASH}}", sample_hash)
+                .replace("{{UPDATED_AT}}", sample_ts)
+            )
+            parsed = parse_auto_refactor_state_marker(rendered)
+            self.assertEqual(parsed["state"], expected_state)
+            self.assertEqual(parsed["head_sha"], sample_sha)
+            self.assertEqual(parsed["plan_hash"], sample_hash)
+            self.assertEqual(parsed["updated_at"], sample_ts)
+
+        invalid_markers = [
+            "no marker here",
+            f"<!-- code-skills:v1 workflow=code-review state=awaiting_refactor_approval head_sha={sample_sha} plan_hash={sample_hash} updated_at={sample_ts} -->",
+            f"<!-- code-skills:v1 workflow=auto-refactor state=bad_state head_sha={sample_sha} plan_hash={sample_hash} updated_at={sample_ts} -->",
+            f"<!-- code-skills:v1 workflow=auto-refactor state=refactor_complete head_sha=short plan_hash={sample_hash} updated_at={sample_ts} -->",
+            f"<!-- code-skills:v1 workflow=auto-refactor state=refactor_complete head_sha={sample_sha} plan_hash=short updated_at={sample_ts} -->",
+        ]
+        for bad_marker in invalid_markers:
+            with self.assertRaises(ValueError):
+                parse_auto_refactor_state_marker(bad_marker)
+
+    def test_delegation_shift_co_change_and_verdict_validators_strict(self) -> None:
+        self.assertTrue(validate_delegation_shift("runtime", "static", "genuine_user_error"))
+        self.assertTrue(validate_delegation_shift("runtime", "startup", "genuine_user_error"))
+        self.assertTrue(validate_delegation_shift("startup", "static", "internal_invariant_violation"))
+        self.assertFalse(
+            validate_delegation_shift("runtime", "runtime", "legitimate_operational_condition")
+        )
+
+        # Shifting right (lower priority) or dropping runtime operational checks must raise.
+        with self.assertRaises(ValueError):
+            validate_delegation_shift("static", "startup", "genuine_user_error")
+        with self.assertRaises(ValueError):
+            validate_delegation_shift("startup", "runtime", "genuine_user_error")
+        with self.assertRaises(ValueError):
+            validate_delegation_shift("runtime", "startup", "legitimate_operational_condition")
+        with self.assertRaises(ValueError):
+            validate_delegation_shift("unknown", "static", "genuine_user_error")
+        with self.assertRaises(ValueError):
+            validate_delegation_shift("runtime", "static", "unknown_source")
+
+        for verdict in ("Consolidate", "Group", "Shift-Left & Delete", "Defer"):
+            self.assertEqual(validate_consolidation_verdict(verdict), verdict)
+        for bad_verdict in ("Merge", "consolidate", ""):
+            with self.assertRaises(ValueError):
+                validate_consolidation_verdict(bad_verdict)
+
+        self.assertTrue(evaluate_co_change_pair(3, 5, 6, 3, 40))
+        self.assertFalse(evaluate_co_change_pair(2, 5, 6, 3, 40))
+        self.assertFalse(evaluate_co_change_pair(3, 10, 10, 3, 40))
+        with self.assertRaises(ValueError):
+            evaluate_co_change_pair(6, 5, 8, 3, 40)
+        with self.assertRaises(ValueError):
+            evaluate_co_change_pair(3, 0, 5, 3, 40)
+        with self.assertRaises(ValueError):
+            evaluate_co_change_pair(3, 5, 5, 0, 40)
+        with self.assertRaises(ValueError):
+            evaluate_co_change_pair(3, 5, 5, 3, 101)
 
 
 if __name__ == "__main__":

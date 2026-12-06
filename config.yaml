@@ -40,3 +40,28 @@ code_review:
     coordinator: strong
     fact_collector: weak
     competitive_reviewer: strong
+
+auto_refactor:
+  history_commit_limit: 200
+  min_co_change_commits: 3
+  min_co_change_confidence_pct: 40
+  max_files_per_commit: 25
+  exclude_path_patterns:
+    - "*.lock"
+    - "package-lock.json"
+    - "poetry.lock"
+    - "Cargo.lock"
+    - "*.min.*"
+    - "docs/*"
+  validation_priority_order:
+    - static
+    - startup
+    - runtime
+  prefer_startup_throw_over_caller_fallback: true
+  require_human_approval_before_edits: true
+  max_concurrent_cluster_analyzers: 6
+  subagent_tiers:
+    coordinator: strong
+    cluster_analyzer: weak
+    refactor_architect: strong
+    refactor_executor: strong

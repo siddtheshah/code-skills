@@ -7,6 +7,7 @@ High-level task orchestrations defining subagent setups, tier assignments, phase
 | Workflow | Trigger / Scope | State Model | Spec |
 | --- | --- | --- | --- |
 | `code-review` | Autonomous GitHub PR review (with local `git diff` fallback) | `uninitialized` -> `awaiting_intent_approval` -> `in_progress_quality_review` -> `review_complete` | [`code-review/WORKFLOW.md`](code-review/WORKFLOW.md) |
+| `auto-refactor` | Co-change driven refactoring: diffused responsibility extraction, `static` -> `startup` -> `runtime` delegation audit, and consolidation/grouping eligibility | `uninitialized` -> `awaiting_refactor_approval` -> `in_progress_refactor` -> `refactor_complete` | [`auto-refactor/WORKFLOW.md`](auto-refactor/WORKFLOW.md) |
 
 ## Workflow Authoring Guidelines
 
