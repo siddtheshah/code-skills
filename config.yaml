@@ -28,6 +28,11 @@ github:
   require_human_non_author_approval: false
   max_prs_per_run: 5
 
+workflow_state:
+  git_ref: refs/code-skills/state
+  remote: origin
+  sync_with_remote: true
+
 code_review:
   gate_on_intent_by_default: true
   exempt_no_structured_data_behavior_change: true
@@ -59,6 +64,7 @@ auto_refactor:
     - runtime
   prefer_startup_throw_over_caller_fallback: true
   require_human_approval_before_edits: true
+  periodic_skip_if_no_findings_until_code_change: true
   max_concurrent_cluster_analyzers: 6
   subagent_tiers:
     coordinator: strong

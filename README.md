@@ -15,7 +15,7 @@ A zero-dependency, file-based autonomous plugin designed to be vendored or submo
 
 Vendor or add this repository as a git submodule (for example at `.code-skills/` or `code-skills/`), then edit [`config.yaml`](config.yaml) in place to match your repo's `adr_paths`, `doc_paths`, approval commands, and subagent preferences.
 
-See [ADR-0001: GitHub Repository Incorporation and Provider-Agnostic Agent-Coordinated Task Automation](docs/adr/0001-github-repo-adoption-and-agent-coordination.md) for the incorporation model, provider-agnostic coordination architecture, stateless GitHub PR state persistence, and CI/scheduler trigger topologies.
+See [ADR-0001: GitHub Repository Incorporation and Provider-Agnostic Agent-Coordinated Task Automation](docs/adr/0001-github-repo-adoption-and-agent-coordination.md) for the incorporation model, provider-agnostic coordination architecture, stateless GitHub PR state persistence, and CI/scheduler trigger topologies, and [ADR-0002: Committed Inter-Workflow State on a Dedicated Git Ref and Periodic Trigger Gating](docs/adr/0002-committed-inter-workflow-state-and-periodic-gating.md) for portable inter-workflow Git-ref state (`refs/code-skills/state`) and periodic `auto-refactor` skip gating.
 
 ## Native Harness Task Setup
 
@@ -31,6 +31,9 @@ Any coding harness only needs a minimal native task pointing at [`ENTRYPOINT.md`
 - **Claude Code**:
   - `Read CLAUDE.md and ENTRYPOINT.md, then execute workflow code-review for PR #<number> (or current branch diff).`
   - `Read CLAUDE.md and ENTRYPOINT.md, then execute workflow auto-refactor on the target scope.`
+- **Periodic Wrapped Auto-Refactor (Cron / CI / Scheduler)**:
+  - Wrap any harness command with [`workflows/auto-refactor/scripts/run_periodic.py`](workflows/auto-refactor/scripts/run_periodic.py) so runs that previously pushed no findings (`no_findings`) skip with zero LLM cost until non-excluded code changes land:
+    `python3 workflows/auto-refactor/scripts/run_periodic.py --repo-root . --config config.yaml -- <harness-command>`
 
 ## Extending with New Skills & Workflows
 
