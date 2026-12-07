@@ -63,8 +63,13 @@ auto_refactor:
     - startup
     - runtime
   prefer_startup_throw_over_caller_fallback: true
-  require_human_approval_before_edits: true
+  require_human_approval_before_edits: false
   periodic_skip_if_no_findings_until_code_change: true
+  create_pr: true
+  pr_draft: false
+  pr_remote: origin
+  pr_base_branch: auto
+  pr_branch_prefix: "auto-refactor/"
   max_concurrent_cluster_analyzers: 6
   subagent_tiers:
     coordinator: strong

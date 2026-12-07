@@ -450,10 +450,15 @@ class PluginFoundationTests(unittest.TestCase):
             ["static", "startup", "runtime"],
         )
         self.assertIs(refactor_cfg.get("prefer_startup_throw_over_caller_fallback"), True)
-        self.assertIs(refactor_cfg.get("require_human_approval_before_edits"), True)
+        self.assertIs(refactor_cfg.get("require_human_approval_before_edits"), False)
         self.assertIs(
             refactor_cfg.get("periodic_skip_if_no_findings_until_code_change"), True
         )
+        self.assertIs(refactor_cfg.get("create_pr"), True)
+        self.assertIs(refactor_cfg.get("pr_draft"), False)
+        self.assertEqual(refactor_cfg.get("pr_remote"), "origin")
+        self.assertEqual(refactor_cfg.get("pr_base_branch"), "auto")
+        self.assertEqual(refactor_cfg.get("pr_branch_prefix"), "auto-refactor/")
         self.assertEqual(
             refactor_cfg.get("subagent_tiers"),
             {
@@ -496,6 +501,8 @@ class PluginFoundationTests(unittest.TestCase):
             "responsibility-extraction",
             "validation-delegation-audit",
             "consolidation-assessment",
+            "refactor-execution",
+            "github-pr-delivery",
             "git-workflow-state",
         }
         self.assertEqual({p.name for p in skill_dirs}, expected_skills)
@@ -800,6 +807,42 @@ class PluginFoundationTests(unittest.TestCase):
         ):
             self.assertIn(required_term, consolidation_skill)
 
+        execution_skill = (
+            REPO_ROOT / "skills" / "refactor-execution" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        for required_term in (
+            "Per-Item Verification Gate",
+            "Shift-Left & Delete",
+            "Consolidate",
+            "refactor_branch",
+            "plan_hash",
+            "try-catch",
+        ):
+            self.assertIn(required_term, execution_skill)
+
+        pr_delivery_skill = (
+            REPO_ROOT / "skills" / "github-pr-delivery" / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        for required_term in (
+            "scripts/deliver_pr.py",
+            "prepare-branch",
+            "publish-pr",
+            "check-existing",
+            "gh pr create",
+            "pr_draft",
+            "create_pr",
+            "code-skills:v1",
+        ):
+            self.assertIn(required_term, pr_delivery_skill)
+
+        deliver_script_path = (
+            REPO_ROOT / "skills" / "github-pr-delivery" / "scripts" / "deliver_pr.py"
+        )
+        self.assertTrue(
+            deliver_script_path.is_file(),
+            f"Missing PR delivery helper: {deliver_script_path}",
+        )
+
         wf_text = (REPO_ROOT / "workflows" / "auto-refactor" / "WORKFLOW.md").read_text(
             encoding="utf-8"
         )
@@ -818,6 +861,16 @@ class PluginFoundationTests(unittest.TestCase):
             "no_findings",
             "findings_pushed",
             "scripts/run_periodic.py",
+            "refactor-execution",
+            "github-pr-delivery",
+            "Sub-phase 4A",
+            "Sub-phase 4B",
+            "create_pr",
+            "pr_draft",
+            "pr_branch_prefix",
+            "pr_base_branch",
+            "pr_remote",
+            "deliver_pr.py",
         ):
             self.assertIn(required_term, wf_text)
 
@@ -888,7 +941,16 @@ class PluginFoundationTests(unittest.TestCase):
         report_tpl = (
             REPO_ROOT / "workflows" / "auto-refactor" / "templates" / "refactor-report.md"
         ).read_text(encoding="utf-8")
-        for placeholder in ("{{PLAN_HASH}}", "{{STATIC_CHECK_RESULT}}", "{{UNIT_TEST_RESULT}}"):
+        for placeholder in (
+            "{{PLAN_HASH}}",
+            "{{STATIC_CHECK_RESULT}}",
+            "{{UNIT_TEST_RESULT}}",
+            "{{BASE_BRANCH}}",
+            "{{REFACTOR_BRANCH}}",
+            "{{PR_DELIVERY_MODE}}",
+            "{{CONTRACT_DELTA_SUMMARY}}",
+            "{{COMMIT_SHA}}",
+        ):
             self.assertIn(placeholder, report_tpl)
 
     def test_auto_refactor_state_marker_grammar_positive_and_negative(self) -> None:
