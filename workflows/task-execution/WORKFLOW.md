@@ -24,7 +24,7 @@ Autonomous task lifecycle workflow modeled on ComFi's `TASKLIST.md` protocol and
    - **Commit 2 (Completion)**: Squash any local `wip(task):` commit (`squash-wip`), mark the task `- [x] [Completed: <Agent>]` in `TASKLIST.md`, verify all tests/checks + independent review, rebase onto `task_execution.shared_branch`, and push Commit 2.
 3. **Background Quota Monitor**: Whenever an agent begins (or resumes) work on a task and `task_execution.enable_quota_monitor == true`, it MUST start the [`quota-deferral`](../../skills/quota-deferral/SKILL.md) background monitor (`monitor`). If quota dips below `quota_deferral.min_remaining_pct` (configured in [`config.yaml`](../../config.yaml), default 15%), the monitor alerts the agent, which MUST immediately execute the **Defer Protocol**.
 4. **ADR-0002 State Boundary**: Intra-workflow WIP checkpoints stay strictly local (unpushed) and are squashed into Commit 2; NEVER commit intra-workflow task state to `refs/code-skills/state`.
-5. **Immediate Termination**: After pushing Commit 2 (or scheduling resumption after Defer), stop the background monitor and terminate the session cleanly.
+5. **PR Delivery, Base-Branch Return & Immediate Termination**: After pushing Commit 2, open or update a GitHub PR against `task_execution.pr_base_branch` when `task_execution.create_pr == true` (and the working branch differs from the base branch), switch the local checkout back to the base branch (`main`/`master`) when `task_execution.return_to_base_branch == true`, stop the background monitor, and terminate the session cleanly. (On Defer, schedule resumption and terminate without switching branches or opening a PR.)
 
 ## Subagent Setup & Harness Tier Mapping
 
@@ -56,12 +56,12 @@ in_progress ◄─────────────────────�
    │        schedule harness-native resumption) ───────┘   restart quota monitor)
    │
    ▼  (Implementation, unit tests, and independent review pass)
-completed (Phase 5: squash-wip -> mark [x] in TASKLIST.md -> push Commit 2 -> stop monitor & exit)
+completed (Phase 5: squash-wip -> mark [x] in TASKLIST.md -> push Commit 2 -> open/update PR -> return to base branch -> stop monitor & exit)
 ```
 
 ## Phase 0: Config Validation & Resume Detection
 
-1. Load [`config.yaml`](../../config.yaml) and strictly validate `quota_deferral.*` and `task_execution.*` (`tasklist_path`, `shared_branch`, `remote`, `default_claim_duration_minutes`, `require_independent_review`, `enable_quota_monitor`, `subagent_tiers`). Fail loudly if any field is missing or invalid.
+1. Load [`config.yaml`](../../config.yaml) and strictly validate `quota_deferral.*` and `task_execution.*` (`tasklist_path`, `shared_branch`, `remote`, `default_claim_duration_minutes`, `require_independent_review`, `enable_quota_monitor`, `create_pr`, `pr_base_branch`, `pr_draft`, `return_to_base_branch`, `subagent_tiers`). Fail loudly if any field is missing or invalid.
 2. Check if this invocation is resuming a deferred task:
    - Run `python skills/quota-deferral/scripts/quota_deferral.py resume-check --repo-root <repo_root> --config <config.yaml> --remote <remote>`.
    - If `has_local_wip_commit == true` (or the prompt explicitly resumes a claimed task), jump directly to **Phase 4 (Resume)**.
@@ -126,7 +126,7 @@ completed (Phase 5: squash-wip -> mark [x] in TASKLIST.md -> push Commit 2 -> st
 2. Restart the background quota monitor (`monitor`) before making further edits.
 3. Continue **Phase 2** from the recorded `remaining_work`.
 
-## Phase 5: Independent Review, Squash WIP & Push Commit 2
+## Phase 5: Independent Review, Squash WIP, Push Commit 2 & PR Delivery
 
 1. Ensure all unit tests and static/type checks pass.
 2. If `task_execution.require_independent_review == true`, run an independent read-only review (via `reviewer` subagent or [`code-review`](../code-review/WORKFLOW.md)) and proceed only upon approval.
@@ -138,11 +138,30 @@ completed (Phase 5: squash-wip -> mark [x] in TASKLIST.md -> push Commit 2 -> st
    ```markdown
    - [x] [Completed: <AgentName>] <Task Title>
    ```
-5. Stage all changes and `TASKLIST.md`, create the single clean **Commit 2**, rebase if needed, and push non-forced to `<remote> <shared_branch>`:
+5. Stage all changes and `TASKLIST.md`, create the single clean **Commit 2**, rebase if needed, and push non-forced to `<remote> <work_branch>` (`<shared_branch>` or the task's feature branch):
    ```bash
    git add <modified_files> <tasklist_path>
    git commit -m "<conventional commit message>"
-   git pull --rebase <remote> <shared_branch>
-   git push <remote> <shared_branch>
+   git pull --rebase <remote> <work_branch>
+   git push <remote> <work_branch>
    ```
-6. Stop the background quota monitor task, verify `git status` is clean, and terminate the session immediately.
+6. **Resolve Base Branch & Open/Update PR** (when `task_execution.create_pr == true`):
+   - Resolve `<base_branch>` from `task_execution.pr_base_branch`. If set to `auto`, resolve the repository's default branch via `git symbolic-ref --short refs/remotes/<remote>/HEAD` (stripping the `<remote>/` prefix, e.g., `main` or `master`). Fail loudly if the base branch cannot be determined.
+   - If `<work_branch> != <base_branch>`:
+     - Verify `gh` CLI is installed and authenticated (`gh auth status`); fail loudly if not.
+     - Check idempotently for an existing open PR for `<work_branch>` -> `<base_branch>`:
+       ```bash
+       gh pr list --head <work_branch> --base <base_branch> --state open --json number,url
+       ```
+     - If no open PR exists, create one (adding `--draft` when `task_execution.pr_draft == true`), filling in summary, justification, and verification evidence (matching `.github/PULL_REQUEST_TEMPLATE.md` if present):
+       ```bash
+       gh pr create --base <base_branch> --head <work_branch> --title "<concise PR title>" --body "<summary + verification evidence>"
+       ```
+     - If an open PR already exists, reuse it (update its description or post a concise update comment rather than creating a duplicate PR).
+7. **Return to Base Branch** (when `task_execution.return_to_base_branch == true`):
+   - Verify `git status --porcelain` is clean (fail loudly if unexpected uncommitted changes remain).
+   - Switch the local checkout back to `<base_branch>` so the workspace is left on `main`/`master` instead of stranded on a working or feature branch:
+     ```bash
+     git checkout <base_branch>
+     ```
+8. Stop the background quota monitor task, report the PR URL (if created/updated), confirm `git status` is clean on `<base_branch>`, and terminate the session immediately.
