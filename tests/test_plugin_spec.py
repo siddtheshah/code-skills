@@ -9,9 +9,27 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 VALID_STATES = frozenset(
     {
         "uninitialized",
+        "awaiting_evidence",
         "awaiting_intent_approval",
         "in_progress_quality_review",
         "review_complete",
+    }
+)
+
+VALID_EVIDENCE_TYPES = frozenset(
+    {
+        "none",
+        "automated_tests",
+        "screenshots_or_artifacts",
+        "tests_and_screenshots",
+    }
+)
+
+VALID_EVIDENCE_STATUSES = frozenset(
+    {
+        "not_required",
+        "present",
+        "missing",
     }
 )
 
@@ -145,6 +163,35 @@ def validate_claim_verdict(verdict: str) -> str:
             f"Invalid claim verdict {verdict!r}; expected one of {sorted(VALID_CLAIM_VERDICTS)}"
         )
     return verdict
+
+
+def determine_evidence_gate_blocked(
+    is_flag_config_default_only: bool,
+    expected_evidence_type: str,
+    evidence_status: str,
+) -> bool:
+    """Return True when PR is blocked at awaiting_evidence and cannot advance to intent approval."""
+    if not isinstance(is_flag_config_default_only, bool):
+        raise ValueError("is_flag_config_default_only must be a bool")
+    if expected_evidence_type not in VALID_EVIDENCE_TYPES:
+        raise ValueError(
+            f"Invalid expected_evidence_type {expected_evidence_type!r}; expected one of {sorted(VALID_EVIDENCE_TYPES)}"
+        )
+    if evidence_status not in VALID_EVIDENCE_STATUSES:
+        raise ValueError(
+            f"Invalid evidence_status {evidence_status!r}; expected one of {sorted(VALID_EVIDENCE_STATUSES)}"
+        )
+    if is_flag_config_default_only:
+        if expected_evidence_type != "none" or evidence_status != "not_required":
+            raise ValueError(
+                "Flag/config/default-only changes must have expected_evidence_type='none' and evidence_status='not_required'"
+            )
+        return False
+    if expected_evidence_type == "none":
+        raise ValueError("Non-exempt changes must declare a concrete expected_evidence_type")
+    if evidence_status == "not_required":
+        raise ValueError("Non-exempt changes cannot have evidence_status='not_required'")
+    return evidence_status == "missing"
 
 
 def determine_human_gate_required(
@@ -417,6 +464,8 @@ class PluginFoundationTests(unittest.TestCase):
         self.assertIs(review_cfg["require_human_gate_on_external_dependency_changes"], True)
         self.assertIs(review_cfg["require_claim_audit_on_exempt_prs"], True)
         self.assertIs(review_cfg["experimentation_is_valid_justification"], True)
+        self.assertIs(review_cfg["require_verification_evidence"], True)
+        self.assertIs(review_cfg["exempt_evidence_for_flag_config_default_changes"], True)
         max_collectors = review_cfg.get("max_concurrent_fact_collectors")
         self.assertIsInstance(max_collectors, int)
         self.assertGreater(max_collectors, 0)
@@ -592,6 +641,13 @@ class PluginFoundationTests(unittest.TestCase):
             "quality_latency_cost_optimization",
             "has_external_dependency_behavior_change",
             "external dependencies",
+            "evidence_required",
+            "expected_evidence_type",
+            "evidence_status",
+            "automated_tests",
+            "screenshots_or_artifacts",
+            "tests_and_screenshots",
+            "awaiting_evidence",
         ):
             self.assertIn(required_term, intent_skill.lower())
 
@@ -640,8 +696,11 @@ class PluginFoundationTests(unittest.TestCase):
         self.assertIn("explore other files", wf_text.lower())
         self.assertIn("external dependencies", wf_text.lower())
         self.assertIn("exemption_verified == false", wf_text)
+        self.assertIn("awaiting_evidence", wf_text)
         self.assertIn("awaiting_intent_approval", wf_text)
-        for tpl in ("intent-summary.md", "fact-report.md", "review-report.md"):
+        self.assertIn("automated_tests", wf_text)
+        self.assertIn("screenshots_or_artifacts", wf_text)
+        for tpl in ("evidence-request.md", "intent-summary.md", "fact-report.md", "review-report.md"):
             tpl_path = REPO_ROOT / "workflows" / "code-review" / "templates" / tpl
             self.assertTrue(tpl_path.is_file(), f"Missing template: {tpl_path}")
             self.assertIn(f"templates/{tpl}", wf_text)
@@ -670,6 +729,7 @@ class PluginFoundationTests(unittest.TestCase):
         sample_ts = "2026-12-06T21:00:00Z"
 
         for template_name, expected_state in (
+            ("evidence-request.md", "awaiting_evidence"),
             ("intent-summary.md", "awaiting_intent_approval"),
             ("review-report.md", "review_complete"),
         ):
@@ -772,6 +832,27 @@ class PluginFoundationTests(unittest.TestCase):
             determine_human_gate_required("clear", "unknown", "none", False)
         with self.assertRaises(ValueError):
             determine_human_gate_required("clear", "found", "none", "no")  # type: ignore[arg-type]
+
+    def test_evidence_gate_pre_intent_blocking_strict(self) -> None:
+        # Pure flag/config/default changes are exempt and never block.
+        self.assertFalse(determine_evidence_gate_blocked(True, "none", "not_required"))
+
+        # Hard-verifiable, visual/interactive, and mixed changes block when missing, pass when present.
+        for ev_type in ("automated_tests", "screenshots_or_artifacts", "tests_and_screenshots"):
+            self.assertTrue(determine_evidence_gate_blocked(False, ev_type, "missing"))
+            self.assertFalse(determine_evidence_gate_blocked(False, ev_type, "present"))
+
+        # Strict rejection of invalid combinations.
+        with self.assertRaises(ValueError):
+            determine_evidence_gate_blocked(False, "none", "missing")
+        with self.assertRaises(ValueError):
+            determine_evidence_gate_blocked(False, "automated_tests", "not_required")
+        with self.assertRaises(ValueError):
+            determine_evidence_gate_blocked(True, "automated_tests", "missing")
+        with self.assertRaises(ValueError):
+            determine_evidence_gate_blocked(False, "invalid_type", "missing")
+        with self.assertRaises(ValueError):
+            determine_evidence_gate_blocked(False, "automated_tests", "unknown")
 
     def test_yaml_parser_rejects_malformed_inputs(self) -> None:
         with self.assertRaises(ValueError):
@@ -1092,6 +1173,29 @@ class PluginFoundationTests(unittest.TestCase):
             "ADR-0002",
         ):
             self.assertIn(required_term, te_wf)
+
+    def test_self_hosting_code_review_process_files(self) -> None:
+        for shim in ("AGENTS.md", "CLAUDE.md"):
+            text = (REPO_ROOT / shim).read_text(encoding="utf-8")
+            self.assertIn("workflows/code-review/WORKFLOW.md", text)
+            self.assertIn("awaiting_evidence", text)
+            self.assertIn("review_complete", text)
+
+        pr_tpl = REPO_ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md"
+        self.assertTrue(pr_tpl.is_file(), f"Missing PR template: {pr_tpl}")
+        pr_tpl_text = pr_tpl.read_text(encoding="utf-8")
+        for required_term in (
+            "Intended Behavior Change",
+            "Justification",
+            "Verification Evidence",
+            "workflows/code-review/WORKFLOW.md",
+        ):
+            self.assertIn(required_term, pr_tpl_text)
+
+        ci_wf = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(ci_wf.is_file(), f"Missing CI workflow: {ci_wf}")
+        ci_text = ci_wf.read_text(encoding="utf-8")
+        self.assertIn("python -m unittest discover -s tests -v", ci_text)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,8 @@
 **Intent Clarity**: `{{INTENT_CLARITY}}` (`clear` | `unclear`)  
 **Justification Status**: `{{JUSTIFICATION_STATUS}}` (`found` | `missing`)  
 **Exemption Evaluation**: `{{EXEMPTION_CATEGORY}}` (`none` | `no_structured_data_behavior_change` | `quality_latency_cost_optimization`)  
-**External Dependency Behavior Change**: `{{HAS_EXTERNAL_DEPENDENCY_BEHAVIOR_CHANGE}}` (`true` | `false`)
+**External Dependency Behavior Change**: `{{HAS_EXTERNAL_DEPENDENCY_BEHAVIOR_CHANGE}}` (`true` | `false`)  
+**Verification Evidence**: `{{EVIDENCE_STATUS}}` (`present` | `not_required`) — `{{EXPECTED_EVIDENCE_TYPE}}` ({{VERIFICATION_EVIDENCE_SUMMARY}})
 
 > [!IMPORTANT]
 > Full quality review is paused pending human agreement on the intended behavior below.

@@ -40,6 +40,8 @@ code_review:
   require_human_gate_on_external_dependency_changes: true
   require_claim_audit_on_exempt_prs: true
   experimentation_is_valid_justification: true
+  require_verification_evidence: true
+  exempt_evidence_for_flag_config_default_changes: true
   max_concurrent_fact_collectors: 8
   subagent_tiers:
     coordinator: strong

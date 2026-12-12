@@ -39,7 +39,12 @@ Autonomous two-phase code review workflow designed for GitHub Pull Requests via 
 
 ```text
 uninitialized
-   │  (Phase 1: extract intent, justification, external-dependency & exemption check)
+   │  (Phase 1: extract intent, justification, evidence check, external-dependency & exemption check)
+   ├── evidence_required == true && evidence_status == missing ──► awaiting_evidence ◄──┐
+   │                                                                  │                 │
+   │                                                                  ├── Still missing ──► exit
+   │                                                                  └── Evidence added ─┘ (re-run Phase 1)
+   │
    ├── human_gate_required == true ──► awaiting_intent_approval ◄───────────────┐
    │                                      │                                   │
    │                                      ├── No human response yet ──► exit  │
@@ -62,10 +67,14 @@ uninitialized
 
 ## Phase 0: Discovery & State Resolution
 
-1. Load [`config.yaml`](../../config.yaml). Verify `code_review.gate_on_intent_by_default`, `code_review.exempt_no_structured_data_behavior_change`, `code_review.exempt_quality_latency_cost_optimization`, `code_review.require_human_gate_on_external_dependency_changes`, `code_review.require_claim_audit_on_exempt_prs`, and `code_review.experimentation_is_valid_justification` are present.
+1. Load [`config.yaml`](../../config.yaml). Verify `code_review.gate_on_intent_by_default`, `code_review.exempt_no_structured_data_behavior_change`, `code_review.exempt_quality_latency_cost_optimization`, `code_review.require_human_gate_on_external_dependency_changes`, `code_review.require_claim_audit_on_exempt_prs`, `code_review.experimentation_is_valid_justification`, `code_review.require_verification_evidence`, and `code_review.exempt_evidence_for_flag_config_default_changes` are present.
 2. Execute [`github-pr-state`](../../skills/github-pr-state/SKILL.md) to discover target PR(s) (or local `git diff <base_ref>...HEAD` in `local` mode), fetch metadata, diff, comments, reactions, and parse the latest state marker.
 3. Dispatch based on `current_state`:
    - `uninitialized`: proceed to **Phase 1**.
+   - `awaiting_evidence`:
+     - Re-run Phase 1 evidence check over the latest PR metadata, comments, artifacts, and diff on `head_sha`.
+     - If `evidence_required == true` and `evidence_status == missing` (and `head_sha_drifted` is `false`), exit cleanly without posting duplicate comments.
+     - If matching evidence is now `present` (or no longer required), proceed through **Phase 1** to intent approval (`awaiting_intent_approval`) or exempt Phase 2.
    - `awaiting_intent_approval`:
      - If `head_sha_drifted` is `true`: re-run **Phase 1** on the new `head_sha`.
      - Else check `approval_signal`:
@@ -78,10 +87,20 @@ uninitialized
      - If `head_sha_drifted` is `false`: exit cleanly (idempotent no-op).
      - If `head_sha_drifted` is `true`: run [`intent-extraction`](../../skills/intent-extraction/SKILL.md); if `intent_hash` changed, re-enter **Phase 1**; otherwise re-run **Phase 2** against the existing approved intent.
 
-## Phase 1: Intent Identification & Human Gate (With Audited Exemptions)
+## Phase 1: Verification Evidence Gate, Intent Identification & Human Gate
 
 1. Run [`intent-extraction`](../../skills/intent-extraction/SKILL.md) over PR metadata, linked issues, commit messages, ADR snippets, and diff overview.
-2. Evaluate human-gate requirement using `config.yaml` (`gate_on_intent_by_default`, `exempt_no_structured_data_behavior_change`, `exempt_quality_latency_cost_optimization`, `require_human_gate_on_external_dependency_changes`, `require_claim_audit_on_exempt_prs`):
+2. **Blocking Verification Evidence Gate (Before Intent Approval)**:
+   - When `code_review.require_verification_evidence == true`:
+     - Pure **flag / config / default** changes are exempt (`evidence_required: false`, `evidence_status: not_required`) when `code_review.exempt_evidence_for_flag_config_default_changes == true`.
+     - All other changes require verification evidence matching the change type:
+       - Hard-verifiable logic/backend/bugfix/refactor changes: `automated_tests` (tests are sufficient).
+       - Less hard-verifiable visual/UI/interactive changes: `screenshots_or_artifacts` (screenshots or visual artifacts required).
+       - Mixed changes: `tests_and_screenshots`.
+     - **Hard Blocking Rule**: If `evidence_required == true` and `evidence_status == missing`, the PR **CANNOT** advance to `awaiting_intent_approval` (or Phase 2). Render [`templates/evidence-request.md`](templates/evidence-request.md) with marker:
+       `<!-- code-skills:v1 workflow=code-review state=awaiting_evidence head_sha=<head_sha> intent_hash=<intent_hash> updated_at=<utc_iso> -->`
+       Publish via [`github-pr-state`](../../skills/github-pr-state/SKILL.md) (or report in `local` mode) and **STOP**.
+3. Evaluate human-gate requirement using `config.yaml` (`gate_on_intent_by_default`, `exempt_no_structured_data_behavior_change`, `exempt_quality_latency_cost_optimization`, `require_human_gate_on_external_dependency_changes`, `require_claim_audit_on_exempt_prs`):
    - **Mandatory Human Gate Triggers (`human_gate_required: true`)**:
      - ANY behavior change involving **external dependencies** (`has_external_dependency_behavior_change: true`) — behavior changes involving external dependencies ALWAYS require human review, even if no structured data behavior changes or the PR is an optimization.
      - Any structured data behavior change (`exemption_category: none`).
@@ -90,7 +109,7 @@ uninitialized
      - Permitted ONLY when `intent_clarity == clear` AND `justification_status == found` AND `has_external_dependency_behavior_change == false` AND `exemption_category` is either `no_structured_data_behavior_change` or `quality_latency_cost_optimization`.
      - **Exempt PRs MUST still undergo mandatory Claim Audit & Verification in Sub-phase 2B.**
    - **Justification Rule**: **Experimentation is a valid justification** (`justification_type: experimentation`) and MUST NOT be flagged as missing when documented. If `justification_status == missing`, flag this prominently at the top of the summary.
-3. **Branching**:
+4. **Branching**:
    - If `human_gate_required == true`:
      - Render [`templates/intent-summary.md`](templates/intent-summary.md) with marker:
        `<!-- code-skills:v1 workflow=code-review state=awaiting_intent_approval head_sha=<head_sha> intent_hash=<intent_hash> updated_at=<utc_iso> -->`

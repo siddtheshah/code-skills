@@ -18,6 +18,10 @@ outputs:
   - exemption_category
   - has_external_dependency_behavior_change
   - claims_to_audit
+  - evidence_required
+  - expected_evidence_type
+  - evidence_status
+  - verification_evidence_summary
   - intent_hash
 ---
 
@@ -89,7 +93,26 @@ Determine whether Phase 1 requires pausing for human approval:
 4. Extract `claims_to_audit`:
    - If `human_gate_required == false`, list every explicit or implicit claim (the no-structured-data-behavior-change or optimization claim, no-external-dependency-change claim, and every stated quality, latency, or cost improvement) for mandatory auditing and verification in Phase 2. Otherwise set `[]`.
 
-### 5. Compute Deterministic `intent_hash`
+### 5. Assess Verification Evidence Requirement & Presence (Blocking Pre-Intent Gate)
+
+When `code_review.require_verification_evidence == true`, determine what verification evidence is required based on the type of change and whether it is present across the PR body, PR comments, linked artifacts/screenshots, and diff/tests:
+
+1. **Flag / Config / Default-Only Exemption** (`code_review.exempt_evidence_for_flag_config_default_changes == true`):
+   - If the diff is strictly a **flag, configuration value, or default-value change** (without introducing or altering runtime logic, algorithms, APIs, or UI behavior beyond the flag/config/default itself):
+     - Set `evidence_required: false`, `expected_evidence_type: none`, `evidence_status: not_required`.
+2. **All Other Changes (`evidence_required: true`) — Evidence Depends on Change Type**:
+   - **Hard-verifiable changes** (backend/core logic, algorithms, parsers, APIs, data/storage transformations, bug fixes, validation rules, refactors):
+     - Set `expected_evidence_type: automated_tests` — passing unit/integration tests (or reproducible test command + output) are sufficient.
+   - **Less hard-verifiable / visual / interactive changes** (UI layout, styling, visual states, interactive user flows, dashboards, UX changes):
+     - Set `expected_evidence_type: screenshots_or_artifacts` — concrete screenshots, recordings, or visual artifacts are required.
+   - **Mixed changes** (spanning both hard-verifiable logic and visual/UI behavior):
+     - Set `expected_evidence_type: tests_and_screenshots` — both automated tests and screenshots/visual artifacts are required.
+3. **Evaluate `evidence_status`**:
+   - `present`: Concrete verification evidence matching `expected_evidence_type` is present in the PR diff/body/comments/artifacts. Cite exact sources in `verification_evidence_summary`.
+   - `missing`: Required verification evidence matching `expected_evidence_type` is absent or unsubstantiated. Explain exactly what is missing in `verification_evidence_summary`.
+   - **Blocking Rule**: When `evidence_required == true` and `evidence_status == missing`, the PR **CANNOT** advance to `awaiting_intent_approval` (or Phase 2); the workflow MUST block at `awaiting_evidence`.
+
+### 6. Compute Deterministic `intent_hash`
 
 Compute a 12-character lowercase hex fingerprint (`[0-9a-f]{12}`) over the normalized `intended_behavior` + `justification_status` string (for example, first 12 hex characters of SHA-256 of canonical UTF-8 text) so downstream state markers can detect if the approved intent changes.
 
@@ -97,3 +120,4 @@ Compute a 12-character lowercase hex fingerprint (`[0-9a-f]{12}`) over the norma
 
 - If `pr_metadata` and `diff_overview` are both empty, fail loudly and stop.
 - Never silently mark `justification_status: found` without citing concrete `justification_evidence`.
+- Never silently mark `evidence_status: present` without citing concrete `verification_evidence_summary` matching `expected_evidence_type`.

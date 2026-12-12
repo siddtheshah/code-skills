@@ -5,7 +5,8 @@
 **PR / Target**: {{TARGET_REF}}  
 **Head SHA**: `{{HEAD_SHA}}`  
 **Approved Intent Hash**: `{{INTENT_HASH}}`  
-**Human Gate Status**: {{HUMAN_GATE_STATUS}} *(e.g., `Human Approved` | `Not Required — Audited & Verified ({{EXEMPTION_CATEGORY}})`)*
+**Human Gate Status**: {{HUMAN_GATE_STATUS}} *(e.g., `Human Approved` | `Not Required — Audited & Verified ({{EXEMPTION_CATEGORY}})`)*  
+**Verification Evidence**: `{{EVIDENCE_STATUS}}` (`present` | `not_required`) — `{{EXPECTED_EVIDENCE_TYPE}}` ({{VERIFICATION_EVIDENCE_SUMMARY}})
 
 ### 1. Approved Intended Behavior Anchor
 
