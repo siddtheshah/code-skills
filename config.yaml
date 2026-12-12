@@ -76,3 +76,21 @@ auto_refactor:
     cluster_analyzer: weak
     refactor_architect: strong
     refactor_executor: strong
+
+quota_deferral:
+  min_remaining_pct: 15
+  poll_interval_seconds: 60
+  resume_buffer_seconds: 60
+  post_resume_work_window_minutes: 120
+  wip_commit_prefix: "wip(task):"
+
+task_execution:
+  tasklist_path: TASKLIST.md
+  shared_branch: next-release
+  remote: origin
+  default_claim_duration_minutes: 120
+  require_independent_review: true
+  enable_quota_monitor: true
+  subagent_tiers:
+    coordinator: strong
+    reviewer: strong
