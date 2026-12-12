@@ -2,7 +2,7 @@
 
 This file is the single canonical entrypoint for any coding harness (Antigravity, Codex, Claude Code, or any agent runner) executing tasks using this plugin.
 
-No external package installation or build step is required. Any repository adopting this plugin vendors or submodules this directory and edits [`config.yaml`](config.yaml) or specifications in place.
+No external package installation or build step is required. Any repository adopting this plugin either submodules this directory (placing its repo-specific config file or overrides wherever it chooses in the host repository and pointing to it from `AGENTS.md` / `CLAUDE.md`, or tracking a pushed fork/branch) or vendors it and edits [`config.yaml`](config.yaml) in place.
 
 ## Two-Layer Architecture Contract
 
@@ -15,7 +15,7 @@ This repository is strictly separated into two layers:
 
 Every harness task MUST follow this exact sequence:
 
-1. **Load Configuration**: Read [`config.yaml`](config.yaml) in full. Treat it as the authoritative configuration for paths, GitHub markers, approval signals, and subagent tiers.
+1. **Load Configuration**: Read [`config.yaml`](config.yaml) in full, then load and apply any host-repository config file or overrides referenced by the host repository's harness instructions (e.g., `AGENTS.md` / `CLAUDE.md`). Treat the resulting configuration as authoritative for paths, GitHub markers, approval signals, and subagent tiers.
 2. **Resolve Task Type**: Read [`workflows/REGISTRY.md`](workflows/REGISTRY.md). Use the workflow explicitly requested by the task prompt, or fall back to `default_workflow` from [`config.yaml`](config.yaml).
 3. **Load Workflow Spec**: Read `workflows/<workflow>/WORKFLOW.md` (for example, [`workflows/code-review/WORKFLOW.md`](workflows/code-review/WORKFLOW.md)).
 4. **Load Phase Skills On Demand**: Load only the low-level `skills/<skill>/SKILL.md` files referenced by the active phase, plus any templates linked by that phase.
