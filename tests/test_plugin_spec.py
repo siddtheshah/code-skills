@@ -383,6 +383,8 @@ class PluginFoundationTests(unittest.TestCase):
             "workflow_state",
             "code_review",
             "auto_refactor",
+            "quota_deferral",
+            "task_execution",
         ):
             self.assertIn(key, config, f"Missing top-level config key: {key}")
 
@@ -469,6 +471,34 @@ class PluginFoundationTests(unittest.TestCase):
             },
         )
 
+        quota_cfg = config["quota_deferral"]
+        self.assertIsInstance(quota_cfg, dict)
+        self.assertEqual(quota_cfg.get("min_remaining_pct"), 15)
+        self.assertIsInstance(quota_cfg.get("poll_interval_seconds"), int)
+        self.assertGreater(quota_cfg["poll_interval_seconds"], 0)
+        self.assertIsInstance(quota_cfg.get("resume_buffer_seconds"), int)
+        self.assertGreaterEqual(quota_cfg["resume_buffer_seconds"], 0)
+        self.assertIsInstance(quota_cfg.get("post_resume_work_window_minutes"), int)
+        self.assertGreater(quota_cfg["post_resume_work_window_minutes"], 0)
+        self.assertEqual(quota_cfg.get("wip_commit_prefix"), "wip(task):")
+
+        task_cfg = config["task_execution"]
+        self.assertIsInstance(task_cfg, dict)
+        self.assertEqual(task_cfg.get("tasklist_path"), "TASKLIST.md")
+        self.assertEqual(task_cfg.get("shared_branch"), "next-release")
+        self.assertEqual(task_cfg.get("remote"), "origin")
+        self.assertIsInstance(task_cfg.get("default_claim_duration_minutes"), int)
+        self.assertGreater(task_cfg["default_claim_duration_minutes"], 0)
+        self.assertIs(task_cfg.get("require_independent_review"), True)
+        self.assertIs(task_cfg.get("enable_quota_monitor"), True)
+        self.assertEqual(
+            task_cfg.get("subagent_tiers"),
+            {
+                "coordinator": "strong",
+                "reviewer": "strong",
+            },
+        )
+
     def test_all_relative_markdown_links_resolve(self) -> None:
         link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
         md_files = sorted(REPO_ROOT.rglob("*.md"))
@@ -504,6 +534,7 @@ class PluginFoundationTests(unittest.TestCase):
             "refactor-execution",
             "github-pr-delivery",
             "git-workflow-state",
+            "quota-deferral",
         }
         self.assertEqual({p.name for p in skill_dirs}, expected_skills)
 
@@ -525,7 +556,7 @@ class PluginFoundationTests(unittest.TestCase):
         workflows_dir = REPO_ROOT / "workflows"
         registry_text = (workflows_dir / "REGISTRY.md").read_text(encoding="utf-8")
         workflow_dirs = sorted(p for p in workflows_dir.iterdir() if p.is_dir())
-        self.assertEqual({p.name for p in workflow_dirs}, {"code-review", "auto-refactor"})
+        self.assertEqual({p.name for p in workflow_dirs}, {"code-review", "auto-refactor", "task-execution"})
 
         for wf_dir in workflow_dirs:
             wf_file = wf_dir / "WORKFLOW.md"
@@ -1024,6 +1055,43 @@ class PluginFoundationTests(unittest.TestCase):
             evaluate_co_change_pair(3, 5, 5, 0, 40)
         with self.assertRaises(ValueError):
             evaluate_co_change_pair(3, 5, 5, 3, 101)
+
+    def test_quota_deferral_and_task_execution_domain_requirements(self) -> None:
+        qd_skill = (REPO_ROOT / "skills" / "quota-deferral" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        for required_term in (
+            "scripts/quota_deferral.py",
+            "min_remaining_pct",
+            "QUOTA_DEFERRAL_ALERT",
+            "monitor",
+            "defer",
+            "resume-check",
+            "squash-wip",
+            "wip(task):",
+            "TASKLIST.md",
+            "ADR-0002",
+        ):
+            self.assertIn(required_term, qd_skill)
+
+        qd_script = REPO_ROOT / "skills" / "quota-deferral" / "scripts" / "quota_deferral.py"
+        self.assertTrue(qd_script.is_file(), f"Missing helper script: {qd_script}")
+
+        te_wf = (REPO_ROOT / "workflows" / "task-execution" / "WORKFLOW.md").read_text(
+            encoding="utf-8"
+        )
+        for required_term in (
+            "TASKLIST.md",
+            "quota-deferral",
+            "Commit 1",
+            "Commit 2",
+            "QUOTA_DEFERRAL_ALERT",
+            "squash-wip",
+            "resume-check",
+            "min_remaining_pct",
+            "ADR-0002",
+        ):
+            self.assertIn(required_term, te_wf)
 
 
 if __name__ == "__main__":
