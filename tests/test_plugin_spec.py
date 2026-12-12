@@ -540,6 +540,10 @@ class PluginFoundationTests(unittest.TestCase):
         self.assertGreater(task_cfg["default_claim_duration_minutes"], 0)
         self.assertIs(task_cfg.get("require_independent_review"), True)
         self.assertIs(task_cfg.get("enable_quota_monitor"), True)
+        self.assertIs(task_cfg.get("create_pr"), True)
+        self.assertEqual(task_cfg.get("pr_base_branch"), "auto")
+        self.assertIs(task_cfg.get("pr_draft"), False)
+        self.assertIs(task_cfg.get("return_to_base_branch"), True)
         self.assertEqual(
             task_cfg.get("subagent_tiers"),
             {
@@ -1171,6 +1175,11 @@ class PluginFoundationTests(unittest.TestCase):
             "resume-check",
             "min_remaining_pct",
             "ADR-0002",
+            "create_pr",
+            "pr_base_branch",
+            "return_to_base_branch",
+            "gh pr create",
+            "git checkout <base_branch>",
         ):
             self.assertIn(required_term, te_wf)
 

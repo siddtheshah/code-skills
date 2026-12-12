@@ -93,6 +93,10 @@ task_execution:
   default_claim_duration_minutes: 120
   require_independent_review: true
   enable_quota_monitor: true
+  create_pr: true
+  pr_base_branch: auto
+  pr_draft: false
+  return_to_base_branch: true
   subagent_tiers:
     coordinator: strong
     reviewer: strong

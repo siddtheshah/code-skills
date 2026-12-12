@@ -9,7 +9,7 @@ A zero-dependency, file-based autonomous plugin designed to be vendored or submo
 - **Workflows Layer** ([`workflows/REGISTRY.md`](workflows/REGISTRY.md)): Orchestration, subagent fan-out/tiering, state machines, human gates, and templates
   - [`code-review`](workflows/code-review/WORKFLOW.md): Intent extraction + human gate -> parallel weak-subagent fact collection -> strong-agent ADR/competitive review
   - [`auto-refactor`](workflows/auto-refactor/WORKFLOW.md): Co-change mining -> weak-subagent responsibility extraction -> `static` -> `startup` -> `runtime` delegation audit & consolidation assessment -> isolated-branch verified refactoring & GitHub PR delivery (ready-for-review PR by default, optional pre-edit human gate)
-  - [`task-execution`](workflows/task-execution/WORKFLOW.md): ComFi-style `TASKLIST.md` claiming on a shared branch -> background quota monitor -> deadline extension + local WIP auto-squash & harness-native resumption -> clean two-commit delivery
+  - [`task-execution`](workflows/task-execution/WORKFLOW.md): ComFi-style `TASKLIST.md` claiming on a shared branch -> background quota monitor -> deadline extension + local WIP auto-squash & harness-native resumption -> clean two-commit delivery, PR creation, and return to base branch
 - **Skills Layer** ([`skills/REGISTRY.md`](skills/REGISTRY.md)): Atomic, single-purpose procedures with explicit input/output contracts
 
 ## Adopting in a Target Repository
